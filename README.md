@@ -6,7 +6,7 @@
 
 ## 下载与使用（推荐普通玩家）
 
-前往 **[Releases 页面](https://github.com/THLROK/HaidoCoach/releases/latest)** 下载最新的 Windows x64 便携版压缩包（`HaidoCoach-v1.4.4-win-x64.zip`），解压后直接双击 **`海斗教练.exe`** 即可运行，无需安装 Node.js 或 Python。
+前往 **[Releases 页面](https://github.com/THLROK/HaidoCoach/releases/latest)** 下载最新的 Windows x64 便携版压缩包（`HaidoCoach-v1.5.0-win-x64.zip`），解压后直接双击 **`海斗教练.exe`** 即可运行，无需安装 Node.js 或 Python。
 
 ## 界面预览
 
