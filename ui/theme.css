@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  --coach-bg-base: #f5f6fa;
+  --coach-bg-sidebar: #f8f9fc;
+  --coach-bg-layer-1: #ffffff;
+  --coach-bg-layer-2: #f1f4f9;
+  --coach-bg-overlay: #ffffff;
+  --coach-border-l1: rgba(15, 23, 42, 0.075);
+  --coach-border-l2: rgba(15, 23, 42, 0.14);
+  --coach-brand-primary: #4f46e5;
+  --coach-brand-hover: #4338ca;
+  --coach-brand-soft: #eef2ff;
+  --coach-brand-gradient: linear-gradient(135deg, #5b54f0 0%, #4338ca 100%);
+  --coach-label-primary: #0f172a;
+  --coach-label-secondary: #64748b;
+  --coach-label-tertiary: #94a3b8;
+  --coach-state-error-primary: #dc2626;
+  --coach-state-error-soft: #fef2f2;
+  --coach-state-idle-primary: #94a3b8;
+  --coach-state-success-primary: #059669;
+  --coach-state-success-soft: #ecfdf5;
+  --coach-state-warn-primary: #d97706;
+  --coach-state-warn-soft: #fffbeb;
+  --coach-state-sky-primary: #0284c7;
+  --coach-state-sky-soft: #f0f9ff;
+  --coach-state-rose-primary: #e11d48;
+  --coach-state-rose-soft: #fff1f2;
+  --coach-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px rgba(15, 23, 42, 0.035);
+  --coach-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04);
+  font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', '微软雅黑', sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --coach-bg-base: #0d1320;
+  --coach-bg-sidebar: #11192a;
+  --coach-bg-layer-1: #161f32;
+  --coach-bg-layer-2: #1f2b42;
+  --coach-bg-overlay: #1a2439;
+  --coach-border-l1: rgba(148, 163, 184, 0.14);
+  --coach-border-l2: rgba(148, 163, 184, 0.25);
+  --coach-brand-primary: #818cf8;
+  --coach-brand-hover: #a5b4fc;
+  --coach-brand-soft: rgba(99, 102, 241, 0.18);
+  --coach-brand-gradient: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  --coach-label-primary: #f1f5f9;
+  --coach-label-secondary: #94a3b8;
+  --coach-label-tertiary: #64748b;
+  --coach-state-error-primary: #fb7185;
+  --coach-state-error-soft: rgba(244, 63, 94, 0.15);
+  --coach-state-idle-primary: #64748b;
+  --coach-state-success-primary: #34d399;
+  --coach-state-success-soft: rgba(16, 185, 129, 0.15);
+  --coach-state-warn-primary: #fbbf24;
+  --coach-state-warn-soft: rgba(245, 158, 11, 0.16);
+  --coach-state-sky-primary: #38bdf8;
+  --coach-state-sky-soft: rgba(14, 165, 233, 0.16);
+  --coach-state-rose-primary: #fb7185;
+  --coach-state-rose-soft: rgba(244, 63, 94, 0.15);
+  --coach-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.22), 0 12px 28px rgba(0, 0, 0, 0.22);
+  --coach-shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.26);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --coach-bg-base: #0d1320;
+    --coach-bg-sidebar: #11192a;
+    --coach-bg-layer-1: #161f32;
+    --coach-bg-layer-2: #1f2b42;
+    --coach-bg-overlay: #1a2439;
+    --coach-border-l1: rgba(148, 163, 184, 0.14);
+    --coach-border-l2: rgba(148, 163, 184, 0.25);
+    --coach-brand-primary: #818cf8;
+    --coach-brand-hover: #a5b4fc;
+    --coach-brand-soft: rgba(99, 102, 241, 0.18);
+    --coach-brand-gradient: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+    --coach-label-primary: #f1f5f9;
+    --coach-label-secondary: #94a3b8;
+    --coach-label-tertiary: #64748b;
+    --coach-state-error-primary: #fb7185;
+    --coach-state-error-soft: rgba(244, 63, 94, 0.15);
+    --coach-state-idle-primary: #64748b;
+    --coach-state-success-primary: #34d399;
+    --coach-state-success-soft: rgba(16, 185, 129, 0.15);
+    --coach-state-warn-primary: #fbbf24;
+    --coach-state-warn-soft: rgba(245, 158, 11, 0.16);
+    --coach-state-sky-primary: #38bdf8;
+    --coach-state-sky-soft: rgba(14, 165, 233, 0.16);
+    --coach-state-rose-primary: #fb7185;
+    --coach-state-rose-soft: rgba(244, 63, 94, 0.15);
+    --coach-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.22), 0 12px 28px rgba(0, 0, 0, 0.22);
+    --coach-shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.26);
+  }
+}
+
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--coach-bg-base); color: var(--coach-label-primary); -webkit-font-smoothing: antialiased; }
+button, input, select { font-family: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--coach-brand-primary); outline-offset: 2px; }
+* { scrollbar-width: thin; scrollbar-color: var(--coach-border-l2) transparent; }

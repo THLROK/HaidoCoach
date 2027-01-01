@@ -1,0 +1,25 @@
+# Dependencies and runtime artifacts
+node_modules/
+dist/
+backups/
+test-results/
+*.exe
+*.dll
+*.pak
+*.bin
+*.dat
+*.zip
+*.log
+*.tmp
+
+# Local environment / user profile / secrets
+.env
+.env.*
+仓库口令.txt
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

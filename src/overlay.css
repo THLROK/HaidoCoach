@@ -1,0 +1,137 @@
+:root {
+  --ink:#edf5fd; --muted:#a4b6c9; --mint:#69e4d2; --line:#34485e; --gold:#ffda8d;
+  --panel:linear-gradient(142deg,#172b3afa,#0c1625fc 64%);
+  font:12px/1.45 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  font-variant-numeric:tabular-nums; color:var(--ink); user-select:none;
+}
+* {box-sizing:border-box}
+html,body,#root {width:100%; height:100%; overflow:hidden; margin:0; background:transparent}
+button {font:inherit; cursor:pointer; color:inherit; transition:background .12s,border-color .12s}
+button:active {filter:brightness(1.25)}
+::-webkit-scrollbar {width:3px}
+::-webkit-scrollbar-thumb {background:#496071;border-radius:2px}
+.ov-edge-wrap {display:flex; gap:6px; height:100%; align-items:center}
+.ov-edge-wrap.is-right {justify-content:flex-end}
+.ov-rail,.ov-drawer,.ov-card,.ov-card-shell,.ov-search-shell {
+  background:var(--panel); border:1px solid #44596b; border-radius:12px;
+  box-shadow:inset 0 1px #ffffff0f,inset 0 -1px #0004; overflow:hidden;
+}
+.ov-rail {display:flex; flex-direction:column; gap:4px; padding:4px; flex:none; width:56px; height:214px}
+.ov-drag-handle {text-align:center; line-height:16px; color:var(--muted); cursor:ns-resize; touch-action:none}
+.ov-btn {display:grid; place-content:center; justify-items:center; gap:2px; border:1px solid transparent; background:transparent; height:45px; color:#c4d3e4; border-radius:8px}
+.ov-btn small {font-size:11px; line-height:15px}
+.ov-btn-compact {height:30px; background:#ffffff0a}
+.ov-btn.is-on,.ov-btn:hover {background:#1a393f; border-color:#2f6667; color:var(--mint)}
+.ov-btn-primary,.ov-btn-primary:hover {background:linear-gradient(145deg,#a0efdb,#57d9cd); color:#092933; font-weight:700}
+.ov-btn-primary.is-busy svg {stroke-width:2.6}
+.ov-drawer {flex:1; height:100%; padding:12px; min-width:0; display:flex; flex-direction:column; gap:9px; overflow-y:auto}
+.ov-drawer>* {flex-shrink:0}
+.ov-drawer-head,.ov-build-meta,.ov-banner,.ov-tm-actions {display:flex; justify-content:space-between; align-items:center; gap:6px}
+.ov-drawer-head {font-size:14px; padding-bottom:8px; border-bottom:1px solid var(--line)}
+.ov-drawer-head strong {overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.ov-drawer-head-right {display:flex; align-items:center; gap:8px; flex:none}
+.ov-close-btn {border:0; border-radius:6px; width:21px; height:21px; font-size:11px; padding:0; color:#d4e0ef; background:#ffffff12}
+.ov-close-btn:hover {background:#933948}
+.ov-pill {font-size:11px; color:var(--mint); white-space:nowrap}
+.ov-banner {padding:6px 8px; background:#163639; border-radius:6px; color:#acf5df; font-size:11px}
+.ov-undo-btn,.ov-choice-chip {font-size:11px; color:#eaf7ff; background:#203e58; border:1px solid #375774; border-radius:6px; padding:4px 7px}
+.ov-undo-btn {flex:none; color:var(--mint); background:#0c252b; border-color:#346264}
+.ov-manual-choice {display:flex; flex-wrap:wrap; gap:4px}
+.ov-build-box,.ov-next-copy {display:flex; flex-direction:column; gap:9px; min-width:0}
+.ov-build-meta,.ov-empty {font-size:11px; color:var(--muted)}
+.ov-build-meta span:first-child,.ov-reason,.ov-next-copy strong {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ov-next-item {background:linear-gradient(115deg,#23444290,#18313b78); border:1px solid #315554; border-radius:9px; padding:9px; display:flex; gap:10px; align-items:center}
+.ov-next-copy {gap:2px}
+.ov-next-copy small {font-size:11px; color:var(--mint)}
+.ov-next-copy strong {font-size:16px}
+.ov-reason {color:#bfcede; font-size:11px}
+.ov-order-strip {display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px}
+.ov-order-slot {position:relative; aspect-ratio:1; overflow:hidden; border-radius:7px; border:1px solid #41566c}
+.ov-order-slot.is-next {border-color:var(--gold); color:var(--gold)}
+.ov-icon {width:100%; height:100%; display:grid; place-items:center; font-size:11px; font-weight:600; background:linear-gradient(145deg,#32495e,#1a2c40)}
+.ov-icon.is-large {width:44px; height:44px; flex:none; overflow:hidden; border:1px solid #649689; border-radius:7px; font-size:15px}
+.ov-icon img {width:100%; height:100%; object-fit:cover}
+.ov-order-slot.is-owned .ov-icon {opacity:.65}
+.ov-order-slot svg {position:absolute; bottom:0; right:0; height:14px; width:14px; color:#081e27; background:var(--mint); border-radius:5px 0 0; stroke-width:3}
+.ov-adjust,.ov-warn {font-size:11px; color:var(--gold); margin:0}
+.ov-warn {color:#ffb799}
+.ov-card-shell {display:grid; place-items:center; height:100%}
+.ov-card {
+  display:flex; flex-direction:column; justify-content:space-between; height:100%;
+  padding:7px 10px; border-radius:10px; cursor:pointer; position:relative;
+  --accent:var(--mint); transition:border-color .12s;
+}
+.ov-card.is-best {
+  --accent:var(--gold); border-color:#eac27b;
+  background:radial-gradient(ellipse at 5% 0%,#68513099,transparent 78%),linear-gradient(130deg,#262834fa,#101c29fc);
+}
+.ov-card:hover {border-color:var(--accent); box-shadow:inset 0 0 12px #ffffff12}
+.ov-card:active,.ov-card.is-busy {filter:brightness(1.22)}
+.ov-card.is-refreshing {opacity:.75; border-style:dashed; cursor:wait}
+.ov-card-top,.ov-card-metrics,.ov-card-foot {display:flex; align-items:center; gap:6px; white-space:nowrap}
+.ov-rank {display:flex; align-items:center; gap:2px; padding:1px 5px; font-weight:700; border-radius:4px; font-size:11px; background:#2b4257; color:#d1e6f6}
+.ov-rank svg {width:11px;height:11px}
+.ov-rank.is-best {color:#362510; background:linear-gradient(125deg,#ffe8ae,#edbd6d)}
+.ov-tier {order:2; color:var(--accent); font-weight:700; margin-left:auto}
+.ov-card-name,.ov-driver {text-overflow:ellipsis; overflow:hidden}
+.ov-card-name {font-weight:650; font-size:13px}
+.ov-card-metrics,.ov-card-foot {justify-content:space-between; color:var(--muted); font-size:11px}
+.ov-score {color:var(--accent); font-size:20px; font-weight:700; line-height:1.28}
+.ov-score small {font-size:11px; font-weight:500}
+.ov-wr b {font-size:13px; color:var(--ink); font-weight:600}
+.ov-card-foot {padding-top:4px; border-top:1px solid #ffffff19}
+.ov-cta {color:var(--accent); flex:none}
+@media (max-width:174px) {
+  .ov-card {padding:6px}
+  .ov-card-name,.ov-wr b {font-size:12px}
+  .ov-card-top,.ov-card-metrics {gap:4px}
+  .ov-rank {padding:1px 3px}
+  .ov-tier,.ov-rank svg {display:none}
+  .ov-score {font-size:17px}
+}
+@media (max-width:134px) {
+  .ov-wr,.ov-cta {display:none}
+  .ov-card-top {gap:3px}
+  .ov-card-name {font-size:11px}
+}
+@media (max-height:80px) {
+  .ov-card {padding:4px 6px; border-radius:7px; justify-content:space-evenly}
+  .ov-card-foot {display:none}
+  .ov-score {font-size:16px}
+}
+@media (max-height:52px) {
+  .ov-card {padding:2px 4px}
+  .ov-card-metrics,.ov-wr b,.ov-score {font-size:11px}
+}
+  .ov-tm-worth { color: #7ef0c7; font-weight: 600; }
+  .ov-tm-avoid { color: #ff9c9c; font-weight: 600; }
+  .ov-tm-box { display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; }
+  .ov-tm-search-btn { flex: 1; }
+  .ov-tm-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
+  .ov-tm-tab {
+    border: 1px solid rgba(130, 165, 220, 0.3); background: rgba(25, 42, 69, 0.85);
+    color: #cfe0fb; border-radius: 5px; padding: 2px 6px; font-size: 10px; cursor: pointer;
+  }
+  .ov-tm-tab.is-on { border-color: #48d5a8; color: #7ef0c7; background: rgba(16, 62, 54, 0.92); }
+  .ov-tm-list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px; overflow-y: auto; flex: 1; min-height: 0; align-content: start;
+  }
+  .ov-tm-item {
+    border: 1px solid rgba(120, 163, 232, 0.32); background: rgba(24, 38, 61, 0.92);
+    color: #eef5ff; border-radius: 6px; padding: 4px 6px; font-size: 10.5px;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px; cursor: pointer; text-align: left;
+  }
+  .ov-tm-item:hover, .ov-tm-item.is-sel { border-color: #7ef0c7; background: rgba(22, 64, 58, 0.95); }
+  .ov-tm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-tm-item small { color: #9fc5ff; flex: none; font-size: 9.5px; }
+  .ov-search-shell {
+    width: 100%; height: 100%; padding: 10px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--line);
+    color: #eef5ff; display: flex; flex-direction: column; gap: 8px;
+  }
+  .ov-search-input {
+    width: 100%; height: 32px; border-radius: 7px; border: 1px solid rgba(126, 240, 199, 0.6);
+    background: rgba(8, 14, 24, 0.95); color: #ffffff; padding: 0 9px; font: inherit; font-size: 12px;
+  }
+  .ov-search-list { grid-template-columns: 1fr; }
