@@ -9,6 +9,7 @@ import {
 } from './transmute-engine.js';
 const h = React.createElement;
     const API_PATH = '/api/aram-mayhem';
+    const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0';
     const STORAGE_PREFIX = 'aram-mayhem-coach:picked:';
     const RARITY_LABELS = { prismatic: '棱彩', gold: '黄金', silver: '白银' };
     const MAX_OFFERED_AUGMENTS = 4;
@@ -728,6 +729,9 @@ const h = React.createElement;
       const [offlineUpdating, setOfflineUpdating] = React.useState(false);
       const [offlineMessage, setOfflineMessage] = React.useState('');
       const [dataMode, setDataMode] = React.useState('');
+      const [alwaysOnTop, setAlwaysOnTop] = React.useState(false);
+      const [wcoActive, setWcoActive] = React.useState(false);
+      const [aboutOpen, setAboutOpen] = React.useState(false);
       const [themeMode, setThemeMode] = React.useState(() => {
         try {
           const saved = window.localStorage.getItem('aram-mayhem-coach:theme');
@@ -739,7 +743,38 @@ const h = React.createElement;
         if (themeMode === 'system') root.removeAttribute('data-theme');
         else root.setAttribute('data-theme', themeMode);
         try { window.localStorage.setItem('aram-mayhem-coach:theme', themeMode); } catch { /* ignore */ }
+        const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        const syncNativeTheme = () => {
+          const dark = themeMode === 'dark' || (themeMode === 'system' && Boolean(mq?.matches));
+          postApi('window-action', { action: 'sync-theme', dark }).catch(() => {});
+        };
+        syncNativeTheme();
+        if (themeMode === 'system' && mq?.addEventListener) {
+          mq.addEventListener('change', syncNativeTheme);
+          return () => mq.removeEventListener('change', syncNativeTheme);
+        }
       }, [themeMode]);
+      React.useEffect(() => {
+        let alive = true;
+        api('window-state').then((res) => {
+          if (!alive || !res?.ok) return;
+          setAlwaysOnTop(Boolean(res.alwaysOnTop));
+          setWcoActive(Boolean(res.wco));
+        }).catch(() => {});
+        return () => { alive = false; };
+      }, []);
+      const toggleWindowPin = async () => {
+        try {
+          const res = await postApi('window-action', { action: 'toggle-pin' });
+          if (res?.ok) setAlwaysOnTop(Boolean(res.alwaysOnTop));
+        } catch { /* ignore in browser preview */ }
+      };
+      const triggerWindowReload = () => {
+        postApi('window-action', { action: 'reload' }).catch(() => window.location.reload());
+      };
+      const triggerWindowZoom = (direction) => {
+        postApi('window-action', { action: 'zoom', direction }).catch(() => {});
+      };
       const loadedPickedKey = React.useRef(null);
       const sessionEpoch = React.useRef(0);
       const liveRequest = React.useRef(0);
@@ -1408,14 +1443,26 @@ const h = React.createElement;
           'aria-selected': tab === key,
           className: `amc-tab${tab === key ? ' is-on' : ''}`,
           onClick: () => setTab(key),
-        }, label)));
+        },
+        h(SvgIcon, { pathD: iconD, size: 15, strokeWidth: 1.9 }),
+        h('span', null, label))));
+
+      const brandCrest = h('svg', {
+        viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      },
+      h('path', { d: 'M12 2.4L19.6 6.8v10.4L12 21.6 4.4 17.2V6.8L12 2.4z' }),
+      h('path', { d: 'M12 6.6L16 9v6l-4 2.4L8 15V9l4-2.4z', fill: 'rgba(255,255,255,0.22)' }),
+      h('circle', { cx: 12, cy: 12, r: 1.7, fill: 'currentColor', stroke: 'none' }));
 
       const sidebar = h('aside', { className: 'amc-sidebar' },
         h('div', { className: 'amc-side-brand' },
-          h('span', { className: 'amc-brand-mark', 'aria-hidden': true }, '海'),
+          h('span', { className: 'amc-brand-mark', 'aria-hidden': true }, brandCrest),
           h('div', { className: 'amc-side-brand-copy' },
-            h('h1', null, '海斗教练'),
-            h(LivePill, { live }))),
+            h('div', { className: 'amc-side-brand-title' },
+              h('h1', null, '海斗教练'),
+              h('span', { className: 'amc-brand-ver' }, `v${APP_VERSION}`)),
+            h('div', { className: 'amc-no-drag' }, h(LivePill, { live })))),
         tabs,
         h('div', { className: 'amc-side-group' },
           h('span', { className: 'amc-side-label' }, '数据分段'),
@@ -1467,7 +1514,7 @@ const h = React.createElement;
                 'aria-label': `外观：${title}`,
                 onClick: () => setThemeMode(mode),
               }, h(SvgIcon, { pathD: d, size: 13, strokeWidth: 1.9 })))),
-            version ? h('span', { className: 'amc-version' }, `v${version}`) : null)));
+            version ? h('span', { className: 'amc-version', title: `ARAMKit 游戏数据版本 v${version}` }, `数据 v${version}`) : null)));
 
       const championTab = h('div', { className: 'amc-columns amc-columns-champs' },
         h('div', { className: 'amc-column' },
@@ -1878,42 +1925,117 @@ const h = React.createElement;
                   item.reason ? h('div', { className: 'amc-rec-item-reason' }, item.reason) : null)))
               : h('div', { className: 'amc-empty' }, selectedBuild?.liveInventory?.remainingSlots === 0 ? '已满装，无需继续购买。' : '暂无数据。'))));
 
-      return h('div', { className: 'amc-root amc-app-shell', ref: scrollRoot },
+      const viewMeta = tab === 'champions'
+        ? { title: '英雄与阵容', icon: 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z' }
+        : tab === 'augments'
+          ? { title: '海克斯推荐', icon: 'M12 2.8L20 7v10l-8 4.2L4 17V7l8-4.2z' }
+          : { title: '出装与流派', icon: 'M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4' };
+
+      const hasWco = Boolean(wcoActive || (typeof navigator !== 'undefined' && navigator.windowControlsOverlay?.visible));
+      const topbar = h('header', { className: `amc-topbar${hasWco ? ' has-wco' : ''}`, 'data-testid': 'app-topbar' },
+        h('div', { className: 'amc-topbar-left' },
+          h('span', { className: 'amc-topbar-view' },
+            h(SvgIcon, { pathD: viewMeta.icon, size: 14, strokeWidth: 2 }),
+            h('strong', null, viewMeta.title)),
+          h('span', { className: 'amc-topbar-sep', 'aria-hidden': true }, '/'),
+          selectedChampion
+            ? h('div', { className: 'amc-topbar-hero' },
+              h(Avatar, { src: asset(assetsBase, selectedChampion.icon), alt: selectedChampion.name, className: 'amc-avatar-xs' }),
+              h('span', { className: 'amc-topbar-hero-name' }, selectedChampion.name),
+              selectedChampion.title ? h('span', { className: 'amc-topbar-hero-alias' }, selectedChampion.title) : null,
+              h('span', { className: 'amc-topbar-chip' }, dataset === 'high' ? '高分段' : '全分段'),
+              picked.length > 0 ? h('span', { className: 'amc-topbar-chip is-brand' }, `已选 ${picked.length} 海克斯`) : null)
+            : h('span', { className: 'amc-topbar-sub' }, '海克斯大乱斗 · 多源数据与局内悬浮助手')),
+        h('div', { className: 'amc-topbar-actions' },
+          h('button', {
+            type: 'button',
+            className: `amc-top-btn${alwaysOnTop ? ' is-on' : ''}`,
+            'data-testid': 'topbar-pin-btn',
+            title: alwaysOnTop ? '取消窗口置顶' : '窗口置顶（选人切屏更方便）',
+            onClick: toggleWindowPin,
+          },
+          h(SvgIcon, { pathD: 'M12 17v5M9 10.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24V16h14v-.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V6a1 1 0 011-1h.5V3h-9v2H8a1 1 0 011 1v4.76z', size: 13, strokeWidth: 1.9 }),
+          h('span', null, alwaysOnTop ? '已置顶' : '置顶')),
+          h('button', {
+            type: 'button',
+            className: 'amc-top-btn amc-top-icon-btn',
+            title: '重新加载界面 (Ctrl+R)',
+            'aria-label': '重新加载界面',
+            onClick: triggerWindowReload,
+          }, h(SvgIcon, { pathD: 'M21 12a9 9 0 11-2.64-6.36M21 4v5h-5', size: 13, strokeWidth: 2 })),
+          h('button', {
+            type: 'button',
+            className: 'amc-top-btn amc-top-ver',
+            'data-testid': 'topbar-about-btn',
+            title: '版本信息、缩放与快捷键',
+            onClick: () => setAboutOpen(true),
+          },
+          h(SvgIcon, { pathD: 'M12 16v-4M12 8h.01M22 12a10 10 0 11-20 0 10 10 0 0120 0z', size: 13, strokeWidth: 1.9 }),
+          h('span', null, `v${APP_VERSION}`))));
+
+      const aboutModal = aboutOpen ? h('div', {
+        className: 'amc-modal-backdrop',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': '关于海斗教练',
+        onClick: (e) => { if (e.target === e.currentTarget) setAboutOpen(false); },
+      },
+      h('div', { className: 'amc-modal-card' },
+        h('div', { className: 'amc-modal-head' },
+          h('div', { className: 'amc-modal-brand' },
+            h('span', { className: 'amc-brand-mark amc-brand-mark-sm', 'aria-hidden': true }, brandCrest),
+            h('div', null,
+              h('strong', null, `海斗教练 v${APP_VERSION}`),
+              h('div', { className: 'amc-muted amc-small' }, `数据快照 ARAMKit ${version ? `v${version}` : ''} · AramHex · OP.GG`))),
+          h('button', { type: 'button', className: 'amc-modal-close', 'aria-label': '关闭', onClick: () => setAboutOpen(false) }, '✕')),
+        h('p', { className: 'amc-modal-desc' }, '独立运行的英雄联盟海克斯大乱斗选人、海克斯评估与动态出装助手。支持 173 英雄本地秒开 + 后台多源校准、WeGame 免提权客户端识别、棱彩/黄金/白银三阶海克斯视图、双屏 OCR 与局内点选自动确认、敌方魔抗法穿提醒与多海克斯驱动动态出装。'),
+        h('div', { className: 'amc-modal-row' },
+          h('span', { className: 'amc-muted amc-small' }, '界面缩放'),
+          h('div', { className: 'amc-modal-zoom-btns' },
+            h('button', { type: 'button', className: 'amc-mini-button', onClick: () => triggerWindowZoom('out') }, '缩小 -'),
+            h('button', { type: 'button', className: 'amc-mini-button', onClick: () => triggerWindowZoom('reset') }, '100%'),
+            h('button', { type: 'button', className: 'amc-mini-button', onClick: () => triggerWindowZoom('in') }, '放大 +'))),
+        h('div', { className: 'amc-modal-foot' }, '快捷键：Ctrl+R 刷新 · Ctrl +/-/0 缩放 · 非 Riot Games 官方应用。'))) : null;
+
+      return h('div', { className: 'amc-root amc-app-shell' },
         sidebar,
-        h('main', { className: 'amc-workspace' },
-          autoResetMessage ? h('div', { className: 'amc-dynamic-note', role: 'status', 'data-testid': 'auto-reset-banner' }, autoResetMessage) : null,
-          error ? h('div', { className: 'amc-error' }, error) : null,
-          tab === 'champions' ? championTab : tab === 'augments' ? augmentTab : buildTab,
-          h('footer', { className: 'amc-bottom-tools', 'aria-label': '辅助设置与数据来源' },
-            h('div', { className: 'amc-status-bar amc-overlay-bar', 'data-testid': 'overlay-controls' },
-              h('label', { className: 'amc-toggle-inline' },
-                h('input', { type: 'checkbox', checked: overlayEnabled, onChange: (e) => toggleOverlay(e.target.checked) }),
-                h('strong', null, '局内侧边悬浮窗（仅局内显示）')),
-              h('label', { className: 'amc-toggle-inline' },
-                h('input', { type: 'checkbox', checked: autoRefreshEnabled, onChange: (e) => setAutoRefreshEnabled(e.target.checked) }),
-                h('span', null, '自动识别海克斯与刷新（Reroll）')),
-              h('button', {
-                type: 'button',
-                className: 'amc-scan-button',
-                onClick: () => setEdgeSide((s) => (s === 'left' ? 'right' : 'left')),
-              }, `贴边：${edgeSide === 'left' ? '左侧' : '右侧'}`),
-              h('button', {
-                type: 'button',
-                className: 'amc-scan-button',
-                onClick: previewOverlay,
-              }, '桌面预览 4 卡悬浮框'),
-              overlayMessage ? h('span', { className: 'amc-muted amc-small' }, overlayMessage) : null),
-            h(ChatTransmuteMonitor, { key: resetKey, championId: selectedChampionId, picked, catalog: augmentCatalog, onReplace: manuallyPick, request: api, ready: pickedLoadedFor === selectedChampionId }),
-            h('details', { className: 'amc-source-info' },
-              h('summary', null, `数据来源与离线表单：ARAMKit + AramHex + OP.GG · ${dataset === 'high' ? '高分段模式' : '全分段模式'}${offlineStatus?.available ? ` · 本地离线 v${offlineStatus.version}（${(offlineStatus.sizeBytes / 1024 / 1024).toFixed(2)} MB）` : ''}`),
-              h('p', null, '点击英雄时会立即从本地全 173 英雄离线表单秒出推荐，随后在后台静默联网拉取最新多源数据（ARAMKit + AramHex + OP.GG）校准；断网或源站不可达时自动使用本地离线表单保底。'),
-              h('div', { className: 'amc-offline-actions' },
-                h('button', { type: 'button', className: 'amc-scan-button', disabled: offlineUpdating, onClick: refreshOfflineSnapshot }, offlineUpdating ? '正在更新离线表单…' : '⟳ 更新全英雄离线表单'),
-                offlineMessage ? h('span', { className: 'amc-muted amc-small' }, offlineMessage) : null),
-              sourceReceipt ? h('p', { style: { overflowWrap: 'anywhere' } }, `主源 ARAMKit 快照：${sourceReceipt.dataPath}；日期 ${sourceReceipt.dataDate}；统计对局 ${compactNumber(sourceReceipt.sampleCount)}。`) : null,
-              currentRecommendation?.multiSource?.sources ? h('ul', { className: 'amc-note-list' },
-                currentRecommendation.multiSource.sources.map((src) => h('li', { key: src.id }, `${src.name}（${src.available ? '已融合' : '未加载'}）：${src.scope}`))) : null,
-              h('p', null, '特殊机制海克斯（法转物 / 物转法 / 迷人蝴蝶等）会单独列出适配装备，不打乱英雄原本六神装排序。')))));
+        h('div', { className: 'amc-main-col' },
+          topbar,
+          h('main', { className: 'amc-workspace', ref: scrollRoot },
+            autoResetMessage ? h('div', { className: 'amc-dynamic-note', role: 'status', 'data-testid': 'auto-reset-banner' }, autoResetMessage) : null,
+            error ? h('div', { className: 'amc-error' }, error) : null,
+            tab === 'champions' ? championTab : tab === 'augments' ? augmentTab : buildTab,
+            h('footer', { className: 'amc-bottom-tools', 'aria-label': '辅助设置与数据来源' },
+              h('div', { className: 'amc-status-bar amc-overlay-bar', 'data-testid': 'overlay-controls' },
+                h('label', { className: 'amc-toggle-inline' },
+                  h('input', { type: 'checkbox', checked: overlayEnabled, onChange: (e) => toggleOverlay(e.target.checked) }),
+                  h('strong', null, '局内侧边悬浮窗（仅局内显示）')),
+                h('label', { className: 'amc-toggle-inline' },
+                  h('input', { type: 'checkbox', checked: autoRefreshEnabled, onChange: (e) => setAutoRefreshEnabled(e.target.checked) }),
+                  h('span', null, '自动识别海克斯与刷新（Reroll）')),
+                h('button', {
+                  type: 'button',
+                  className: 'amc-scan-button',
+                  onClick: () => setEdgeSide((s) => (s === 'left' ? 'right' : 'left')),
+                }, `贴边：${edgeSide === 'left' ? '左侧' : '右侧'}`),
+                h('button', {
+                  type: 'button',
+                  className: 'amc-scan-button',
+                  onClick: previewOverlay,
+                }, '桌面预览 4 卡悬浮框'),
+                overlayMessage ? h('span', { className: 'amc-muted amc-small' }, overlayMessage) : null),
+              h(ChatTransmuteMonitor, { key: resetKey, championId: selectedChampionId, picked, catalog: augmentCatalog, onReplace: manuallyPick, request: api, ready: pickedLoadedFor === selectedChampionId }),
+              h('details', { className: 'amc-source-info' },
+                h('summary', null, `数据来源与离线表单：ARAMKit + AramHex + OP.GG · ${dataset === 'high' ? '高分段模式' : '全分段模式'}${offlineStatus?.available ? ` · 本地离线 v${offlineStatus.version}（${(offlineStatus.sizeBytes / 1024 / 1024).toFixed(2)} MB）` : ''}`),
+                h('p', null, '点击英雄时会立即从本地全 173 英雄离线表单秒出推荐，随后在后台静默联网拉取最新多源数据（ARAMKit + AramHex + OP.GG）校准；断网或源站不可达时自动使用本地离线表单保底。'),
+                h('div', { className: 'amc-offline-actions' },
+                  h('button', { type: 'button', className: 'amc-scan-button', disabled: offlineUpdating, onClick: refreshOfflineSnapshot }, offlineUpdating ? '正在更新离线表单…' : '⟳ 更新全英雄离线表单'),
+                  offlineMessage ? h('span', { className: 'amc-muted amc-small' }, offlineMessage) : null),
+                sourceReceipt ? h('p', { style: { overflowWrap: 'anywhere' } }, `主源 ARAMKit 快照：${sourceReceipt.dataPath}；日期 ${sourceReceipt.dataDate}；统计对局 ${compactNumber(sourceReceipt.sampleCount)}。`) : null,
+                currentRecommendation?.multiSource?.sources ? h('ul', { className: 'amc-note-list' },
+                  currentRecommendation.multiSource.sources.map((src) => h('li', { key: src.id }, `${src.name}（${src.available ? '已融合' : '未加载'}）：${src.scope}`))) : null,
+                h('p', null, '特殊机制海克斯（法转物 / 物转法 / 迷人蝴蝶等）会单独列出适配装备，不打乱英雄原本六神装排序。')))),
+          aboutModal));
     }
 
     function PanelIcon() {
@@ -2516,7 +2638,7 @@ const h = React.createElement;
         display: flex;
         flex-direction: column;
         gap: 14px;
-        padding: 16px 12px 14px;
+        padding: 10px 12px 14px;
         background: var(--coach-bg-sidebar);
         border-right: 1px solid var(--coach-border-l1);
         overflow-y: auto;
@@ -2526,14 +2648,30 @@ const h = React.createElement;
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 2px 4px 10px;
+        padding: 2px 4px 11px;
         border-bottom: 1px solid var(--coach-border-l1);
+        -webkit-app-region: drag;
+        user-select: none;
       }
+      .amc-no-drag { -webkit-app-region: no-drag; }
       .amc-side-brand .amc-brand-mark {
         width: 36px; height: 36px; border-radius: 11px; font-size: 16px; flex: none;
+        display: grid; place-items: center;
+        background: var(--coach-brand-gradient); color: #ffffff;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 12px rgba(79, 70, 229, 0.28);
       }
-      .amc-side-brand-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-      .amc-side-brand-copy h1 { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.15; }
+      .amc-brand-mark-sm {
+        width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+        background: var(--coach-brand-gradient); color: #ffffff; flex: none;
+      }
+      .amc-side-brand-copy { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+      .amc-side-brand-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+      .amc-side-brand-copy h1 { margin: 0; font-size: 15.5px; font-weight: 750; line-height: 1.15; letter-spacing: -.01em; }
+      .amc-brand-ver {
+        font-size: 10px; font-weight: 650; padding: 1px 5px; border-radius: 999px;
+        background: var(--coach-brand-soft); color: var(--coach-brand-primary);
+        font-variant-numeric: tabular-nums;
+      }
       .amc-side-nav {
         display: flex;
         flex-direction: column;
@@ -2547,9 +2685,12 @@ const h = React.createElement;
       .amc-side-nav .amc-tab {
         width: 100%;
         text-align: left;
-        padding: 9px 12px;
+        padding: 8px 11px;
         border-radius: 10px;
-        font-size: 13.5px;
+        font-size: 13px;
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
       }
       .amc-side-nav .amc-tab.is-on {
         background: var(--coach-brand-soft);
@@ -2595,14 +2736,91 @@ const h = React.createElement;
       .amc-offline-mini-btn:hover:not(:disabled) { border-color: var(--coach-brand-primary); color: var(--coach-brand-primary); }
       .amc-offline-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
       .amc-side-theme-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-      .amc-workspace {
+      .amc-main-col {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
         min-width: 0;
         min-height: 0;
-        height: 100%;
+        overflow: hidden;
+        background: var(--coach-bg-base);
+      }
+      .amc-topbar {
+        height: 46px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 20px;
+        background: var(--coach-bg-sidebar);
+        border-bottom: 1px solid var(--coach-border-l1);
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+      .amc-topbar.has-wco { padding-right: 146px; }
+      .amc-topbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; overflow: hidden; }
+      .amc-topbar-view {
+        display: inline-flex; align-items: center; gap: 6px; flex: none;
+        font-size: 13px; color: var(--coach-label-primary);
+      }
+      .amc-topbar-view svg { color: var(--coach-brand-primary); }
+      .amc-topbar-sep { color: var(--coach-border-l2); font-size: 13px; flex: none; }
+      .amc-topbar-hero { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+      .amc-avatar-xs { width: 20px; height: 20px; border-radius: 6px; flex: none; }
+      .amc-topbar-hero-name { font-size: 12.5px; font-weight: 650; color: var(--coach-label-primary); white-space: nowrap; }
+      .amc-topbar-hero-alias { font-size: 11.5px; color: var(--coach-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .amc-topbar-chip {
+        font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px; flex: none;
+        background: var(--coach-bg-layer-2); color: var(--coach-label-secondary);
+        border: 1px solid var(--coach-border-l1); white-space: nowrap;
+      }
+      .amc-topbar-chip.is-brand { background: var(--coach-brand-soft); color: var(--coach-brand-primary); border-color: transparent; }
+      .amc-topbar-sub { font-size: 12px; color: var(--coach-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .amc-topbar-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; -webkit-app-region: no-drag; }
+      .amc-top-btn {
+        appearance: none; display: inline-flex; align-items: center; gap: 5px;
+        height: 28px; padding: 0 9px; border-radius: 8px;
+        border: 1px solid var(--coach-border-l1); background: var(--coach-bg-layer-1);
+        color: var(--coach-label-secondary); font: inherit; font-size: 11.5px; font-weight: 550;
+        cursor: pointer; white-space: nowrap; transition: border-color .14s ease, color .14s ease;
+      }
+      .amc-top-btn:hover { border-color: var(--coach-border-l2); color: var(--coach-label-primary); }
+      .amc-top-btn.is-on { border-color: var(--coach-brand-primary); background: var(--coach-brand-soft); color: var(--coach-brand-primary); font-weight: 650; }
+      .amc-top-icon-btn { width: 28px; padding: 0; justify-content: center; }
+      .amc-top-ver { font-variant-numeric: tabular-nums; }
+      .amc-modal-backdrop {
+        position: fixed; inset: 0; z-index: 900; display: grid; place-items: center;
+        background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(4px);
+      }
+      .amc-modal-card {
+        width: min(420px, calc(100vw - 32px)); border-radius: 16px; padding: 18px;
+        background: var(--coach-bg-overlay); border: 1px solid var(--coach-border-l2);
+        box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28); display: flex; flex-direction: column; gap: 12px;
+      }
+      .amc-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .amc-modal-brand { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+      .amc-modal-close {
+        appearance: none; border: 1px solid var(--coach-border-l1); background: var(--coach-bg-layer-2);
+        color: var(--coach-label-secondary); width: 26px; height: 26px; border-radius: 8px;
+        cursor: pointer; display: grid; place-items: center; font-size: 12px;
+      }
+      .amc-modal-close:hover { color: var(--coach-label-primary); border-color: var(--coach-border-l2); }
+      .amc-modal-desc { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--coach-label-secondary); }
+      .amc-modal-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 8px 10px; border-radius: 10px; background: var(--coach-bg-base); border: 1px solid var(--coach-border-l1);
+      }
+      .amc-modal-zoom-btns { display: inline-flex; gap: 5px; }
+      .amc-modal-foot { font-size: 11px; color: var(--coach-label-tertiary); border-top: 1px solid var(--coach-border-l1); padding-top: 8px; }
+      .amc-workspace {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
         overscroll-behavior: contain;
-        padding: 16px clamp(14px, 2.2vw, 26px) 36px;
+        padding: 14px clamp(14px, 2.2vw, 24px) 36px;
       }
       .amc-bottom-tools {
         margin-top: 24px;

@@ -1,13 +1,15 @@
 {
   "name": "haido-coach",
   "productName": "海斗教练",
-  "version": "1.4.4",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "main": "main.js",
   "description": "独立运行的英雄联盟海克斯大乱斗选人与构筑助手",
   "scripts": {
     "build": "node build.mjs",
+    "sync": "node scripts/sync-portable.mjs",
+    "release:sync": "node build.mjs && node scripts/sync-portable.mjs",
     "test": "node tests/simulation.mjs && node --test tests/*.test.mjs",
     "test:ocr": "node tests/ocr-replay.mjs && node tests/short-title-replay.mjs && node tests/dual-screen-replay.mjs && node tests/cursor-replay.mjs"
   },

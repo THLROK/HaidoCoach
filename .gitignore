@@ -1,8 +1,10 @@
 # Dependencies and runtime artifacts
 node_modules/
+vendor/
 dist/
 backups/
 test-results/
+audit/
 *.exe
 *.dll
 *.pak
@@ -11,6 +13,11 @@ test-results/
 *.zip
 *.log
 *.tmp
+
+# Legacy pre-Git one-off scripts & local manifests
+/*.py
+/local-update-*.json
+/manual-picker-snippet.txt
 
 # Local environment / user profile / secrets
 .env
