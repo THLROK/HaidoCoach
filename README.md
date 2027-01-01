@@ -4,6 +4,10 @@
 
 > **安全与合规说明**：本应用完全不读取账号密码、不修改游戏文件、不注入游戏进程、不模拟鼠标/键盘操作，OCR 在本机纯内存完成。非 Riot Games 官方应用。
 
+## 下载与使用（推荐普通玩家）
+
+前往 **[Releases 页面](https://github.com/THLROK/HaidoCoach/releases/latest)** 下载最新的 Windows x64 便携版压缩包（`HaidoCoach-v1.4.4-win-x64.zip`），解压后直接双击 **`海斗教练.exe`** 即可运行，无需安装 Node.js 或 Python。
+
 ## 界面预览
 
 ### 首屏选英雄 · 定位速览与 4 队友补位诊断
