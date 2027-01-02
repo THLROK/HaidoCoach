@@ -68,6 +68,7 @@ Add-PInvoke 'PrintWindow' ([bool]) @([IntPtr], [IntPtr], [uint32])
 Add-PInvoke 'GetAsyncKeyState' ([int16]) @([int])
 Add-PInvoke 'GetCursorPos' ([bool]) @($ptType.MakeByRefType())
 Add-PInvoke 'GetWindowTextW' ([int]) @([IntPtr], [System.Text.StringBuilder], [int]) ([System.Runtime.InteropServices.CharSet]::Unicode)
+Add-PInvoke 'GetWindowThreadProcessId' ([uint32]) @([IntPtr], [uint32].MakeByRefType())
 Add-PInvoke 'GetWindow' ([IntPtr]) @([IntPtr], [uint32])
 Add-PInvoke 'GetDesktopWindow' ([IntPtr]) @()
 [void]$tb.CreateType()
@@ -542,6 +543,7 @@ while ($true) {
 const CURSOR_SCRIPT = NATIVE_SETUP + String.raw`
 # The JS side requests short observation windows only while cards are visible.
 # Sampling here avoids missing a quick press between two Electron timers.
+$coachPid = [uint32]%COACH_PID%
 $prevDown = $false
 [Console]::Out.WriteLine('{"pret":true}')
 while ($true) {
@@ -550,23 +552,29 @@ while ($true) {
   try {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $eventData = $null
-    if ($line -eq 'begin') { $prevDown = [AramCoach.Native]::GetAsyncKeyState(1) -lt 0 }
+    $vk = if ([AramCoach.Native]::GetSystemMetrics(23) -ne 0) { 2 } else { 1 }
+    if ($line -eq 'begin') { $prevDown = ([AramCoach.Native]::GetAsyncKeyState($vk) -band 0x8000) -ne 0 }
     do {
-      $down = [AramCoach.Native]::GetAsyncKeyState(1) -lt 0
+      $down = ([AramCoach.Native]::GetAsyncKeyState($vk) -band 0x8000) -ne 0
       $pressed = $down -and -not $prevDown
       $prevDown = $down
       if ($pressed) {
         $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $pt = New-Object AramCoach.POINT
         if (-not [AramCoach.Native]::GetCursorPos([ref]$pt)) { continue }
-        $hit = [AramCoach.Native]::WindowFromPoint($pt)
         $hwnd = Find-GameWindow
         if (-not $script:gameVerified -or $hwnd -eq [IntPtr]::Zero -or
             [AramCoach.Native]::IsIconic($hwnd) -or
             [AramCoach.Native]::GetForegroundWindow() -ne $hwnd) { continue }
-        if ($hit -ne $hwnd -and [AramCoach.Native]::GetAncestor($hit, 2) -ne $hwnd) { continue }
         $rect = New-Object AramCoach.RECT
         if (-not [AramCoach.Native]::GetWindowRect($hwnd, [ref]$rect)) { continue }
+        if ($pt.X -lt $rect.Left -or $pt.X -ge $rect.Right -or $pt.Y -lt $rect.Top -or $pt.Y -ge $rect.Bottom) { continue }
+        $hit = [AramCoach.Native]::WindowFromPoint($pt)
+        if ($hit -ne [IntPtr]::Zero -and $coachPid -gt 0) {
+          $hitPid = [uint32]0
+          [void][AramCoach.Native]::GetWindowThreadProcessId($hit, [ref]$hitPid)
+          if ($hitPid -eq $coachPid) { continue }
+        }
         $eventData = @{
           x = $pt.X; y = $pt.Y; at = $at
           win = @{ x = $rect.Left; y = $rect.Top; largeur = ($rect.Right - $rect.Left)
@@ -574,8 +582,8 @@ while ($true) {
         }
         break
       }
-      [Threading.Thread]::Sleep(5)
-    } while ($watch.ElapsedMilliseconds -lt 95)
+      [Threading.Thread]::Sleep(4)
+    } while ($watch.ElapsedMilliseconds -lt 180)
     if ($eventData) {
       [Console]::Out.WriteLine((ConvertTo-Json -Compress -Depth 4 -InputObject $eventData))
     } else { [Console]::Out.WriteLine('{}') }
@@ -585,8 +593,9 @@ while ($true) {
 }
 `;
 
-function writeBootstrap(child, scriptText, language) {
-  const body = language ? scriptText.replace('%LANGUE%', language) : scriptText;
+function writeBootstrap(child, scriptText, language, coachPid = 0) {
+  let body = language ? scriptText.replace('%LANGUE%', language) : scriptText;
+  body = body.replace('%COACH_PID%', String(Number(coachPid) || 0));
   const b64 = Buffer.from(body, 'utf8').toString('base64');
   // Terminate with a blank line so PowerShell `-Command -` executes immediately without buffering.
   child.stdin.write(`Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))\n\n`);
@@ -910,7 +919,7 @@ export function createCursorMonitor({ spawnImpl = spawn, timeoutMs = 1500 } = {}
         }
       }
     });
-    try { writeBootstrap(child, CURSOR_SCRIPT, null); } catch (err) { failed(err); }
+    try { writeBootstrap(child, CURSOR_SCRIPT, null, process.pid); } catch (err) { failed(err); }
     return worker;
   }
 

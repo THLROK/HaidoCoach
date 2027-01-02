@@ -322,8 +322,12 @@ const h = React.createElement;
     }
 
     function ChampionRow({ row, assetsBase, selected, inTeam, teamFull, onSelect, onQueue, onToggleTeam }) {
-      const fullTooltip = `${row.name}${row.title ? ` · ${row.title}` : ''}（胜率 ${rate(row.winRate)} · 选取 ${rate(row.pickRate)} · 样本 ${compactNumber(row.sampleCount)}）`;
-      return h('div', { className: `amc-champ-row${selected ? ' is-selected' : ''}` },
+      const fullTooltip = `${inTeam ? '[队友已选] ' : ''}${row.name}${row.title ? ` · ${row.title}` : ''}（胜率 ${rate(row.winRate)} · 选取 ${rate(row.pickRate)} · 样本 ${compactNumber(row.sampleCount)}）`;
+      return h('div', {
+        className: `amc-champ-row${selected ? ' is-selected' : ''}${inTeam ? ' is-teammate' : ''}`,
+        'data-champion-id': row.id,
+        'data-teammate': inTeam ? '1' : undefined,
+      },
         h('button', {
           type: 'button',
           className: 'amc-champ-main',
@@ -731,6 +735,8 @@ const h = React.createElement;
       const [dataMode, setDataMode] = React.useState('');
       const [alwaysOnTop, setAlwaysOnTop] = React.useState(false);
       const [wcoActive, setWcoActive] = React.useState(false);
+      const [isAdmin, setIsAdmin] = React.useState(true);
+      const [elevating, setElevating] = React.useState(false);
       const [aboutOpen, setAboutOpen] = React.useState(false);
       const [themeMode, setThemeMode] = React.useState(() => {
         try {
@@ -760,9 +766,23 @@ const h = React.createElement;
           if (!alive || !res?.ok) return;
           setAlwaysOnTop(Boolean(res.alwaysOnTop));
           setWcoActive(Boolean(res.wco));
+          if (typeof res.isAdmin === 'boolean') setIsAdmin(res.isAdmin);
         }).catch(() => {});
         return () => { alive = false; };
       }, []);
+      const relaunchAsAdmin = async () => {
+        if (elevating) return;
+        setElevating(true);
+        try {
+          const res = await postApi('window-action', { action: 'relaunch-admin' });
+          if (res?.alreadyAdmin) setIsAdmin(true);
+          else if (!res?.ok && res?.error) setResetMessage(res.error);
+        } catch (err) {
+          setResetMessage(err?.message || '管理员提权已取消');
+        } finally {
+          setElevating(false);
+        }
+      };
       const toggleWindowPin = async () => {
         try {
           const res = await postApi('window-action', { action: 'toggle-pin' });
@@ -800,6 +820,8 @@ const h = React.createElement;
       const [autoResetMessage, setAutoResetMessage] = React.useState('');
       const scrollRoot = React.useRef(null);
       const onlineLoadedHeroRef = React.useRef('');
+      const lastLiveChampionId = React.useRef(null);
+      const lastAutoTabPhase = React.useRef('offline');
 
       const applyAutoReset = (payload) => {
         const seq = Number(payload?.autoResetSeq) || 0;
@@ -812,12 +834,20 @@ const h = React.createElement;
         clearAllStoredPicks();
         loadedPickedKey.current = payload?.currentChampionId || null;
         onlineLoadedHeroRef.current = '';
+        lastLiveChampionId.current = payload?.currentChampionId || null;
         setPicked([]);
         setOffered([]);
         setStage(1);
         setPreviewAugmentId(null);
         setPendingTransmute(null);
         setRecommendation(null);
+        if (payload?.phase === 'in-game') {
+          lastAutoTabPhase.current = 'in-game';
+          setTab('build');
+        } else {
+          lastAutoTabPhase.current = payload?.phase || 'lobby';
+          setTab('champions');
+        }
         if (payload?.phase === 'lobby') {
           setCandidateIds([]);
           setTeamIds([]);
@@ -848,7 +878,19 @@ const h = React.createElement;
           if (payload.phase === 'offline') return;
           pauseLineupFor.current = '';
         }
-        if (payload.team?.length) {
+        const nextPhase = String(payload.phase || 'offline');
+        const prevTabPhase = lastAutoTabPhase.current;
+        if (nextPhase === 'champ-select' && prevTabPhase !== 'champ-select') {
+          lastAutoTabPhase.current = 'champ-select';
+          setTab('champions');
+        } else if (nextPhase === 'in-game' && prevTabPhase !== 'in-game') {
+          lastAutoTabPhase.current = 'in-game';
+          setTab('build');
+        } else if (nextPhase === 'lobby') {
+          if (prevTabPhase === 'in-game') setTab('champions');
+          lastAutoTabPhase.current = 'lobby';
+        }
+        if (Array.isArray(payload.team) && (payload.phase === 'champ-select' || payload.team.length > 0)) {
           const otherTeammates = payload.team
             .filter((member) => !member.isLocal && member.championId && (!payload.currentChampionId || member.championId !== payload.currentChampionId))
             .map((member) => member.championId)
@@ -856,11 +898,26 @@ const h = React.createElement;
           setManualTeamMode(false);
           setTeamIds((cur) => (sameIdList(cur, otherTeammates) ? cur : otherTeammates));
         }
-        if (payload.candidates?.length) {
+        if (payload.phase === 'champ-select' && Array.isArray(payload.candidates)) {
+          const nextCandidates = payload.candidates.map((row) => row.id);
+          setCandidateIds((cur) => (sameIdList(cur, nextCandidates) ? cur : nextCandidates));
+        } else if (payload.candidates?.length) {
           const nextCandidates = payload.candidates.map((row) => row.id);
           setCandidateIds((cur) => (sameIdList(cur, nextCandidates) ? cur : nextCandidates));
         }
-        if (payload.currentChampionId) setSelectedChampionId((cur) => (cur === payload.currentChampionId ? cur : payload.currentChampionId));
+        const liveChampId = Number(payload.currentChampionId) || null;
+        const prevLiveChampId = lastLiveChampionId.current;
+        if (liveChampId) {
+          lastLiveChampionId.current = liveChampId;
+          const liveChanged = liveChampId !== prevLiveChampId;
+          if (liveChanged || payload.phase === 'in-game') {
+            setSelectedChampionId((cur) => (cur === liveChampId ? cur : liveChampId));
+          } else {
+            setSelectedChampionId((cur) => (cur || liveChampId));
+          }
+        } else if (payload.phase === 'lobby' || payload.phase === 'offline') {
+          lastLiveChampionId.current = null;
+        }
       };
 
       const returnToStart = () => {
@@ -873,6 +930,8 @@ const h = React.createElement;
         }
         loadedPickedKey.current = null;
         onlineLoadedHeroRef.current = '';
+        lastLiveChampionId.current = null;
+        lastAutoTabPhase.current = 'offline';
         setPickedLoadedFor(null);
         setTab('champions');
         setCandidateIds([]);
@@ -1043,7 +1102,7 @@ const h = React.createElement;
                   autoResetSeq: s.autoResetSeq,
                   lastAutoReset: s.lastAutoReset,
                   currentChampionId: s.championId,
-                  phase: s.championId ? 'in-game' : 'lobby',
+                  phase: s.livePhase || (s.championId ? 'in-game' : 'lobby'),
                 });
               } else {
                 if (Array.isArray(s.offered)) setOffered((cur) => (sameIdList(cur, s.offered) ? cur : s.offered));
@@ -1246,8 +1305,15 @@ const h = React.createElement;
       }, [champions, query]);
 
       const candidateSet = new Set(candidateIds);
-      const candidateRows = (showAllCandidates ? filteredChampions : champions.filter((row) => candidateSet.has(row.id)))
-        .slice(0, 60);
+      const teamSet = new Set(teamIds);
+      const hasCandidatePool = candidateIds.length > 0 || (live?.phase === 'champ-select' && teamIds.length > 0);
+      const candidateRows = showAllCandidates
+        ? filteredChampions
+        : (hasCandidatePool ? champions.filter((row) => candidateSet.has(row.id) || teamSet.has(row.id)) : []);
+      const defaultTopRows = React.useMemo(() => {
+        const pickedTeam = new Set(teamIds);
+        return champions.filter((row, idx) => idx < 30 || pickedTeam.has(row.id));
+      }, [champions, teamKey]);
 
       const addCandidate = (row) => {
         setCandidateIds((current) => current.includes(row.id) ? current : [...current, row.id]);
@@ -1420,8 +1486,8 @@ const h = React.createElement;
 
       const stageRows = (augmentsByStage[String(stage)] || augments).slice(0, 80);
       const searchRows = query.trim()
-        ? filteredChampions.slice(0, 30)
-        : (candidateRows.length ? candidateRows : champions.slice(0, 30));
+        ? filteredChampions.slice(0, 40)
+        : (showAllCandidates ? candidateRows : (candidateRows.length ? candidateRows : defaultTopRows));
 
       const dataModeLabel = dataMode === 'offline-instant'
         ? '⚡ 本地秒开'
@@ -1947,6 +2013,16 @@ const h = React.createElement;
               picked.length > 0 ? h('span', { className: 'amc-topbar-chip is-brand' }, `已选 ${picked.length} 海克斯`) : null)
             : h('span', { className: 'amc-topbar-sub' }, '海克斯大乱斗 · 多源数据与局内悬浮助手')),
         h('div', { className: 'amc-topbar-actions' },
+          !isAdmin ? h('button', {
+            type: 'button',
+            className: 'amc-top-btn is-warn',
+            'data-testid': 'topbar-admin-btn',
+            disabled: elevating,
+            title: 'WeGame / 英雄联盟以管理员权限运行；未提权时 Windows 会拦截局内鼠标自动识别与卡顶点击。点击以管理员身份重启海斗教练。',
+            onClick: relaunchAsAdmin,
+          },
+          h(SvgIcon, { pathD: 'M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z', size: 13, strokeWidth: 2 }),
+          h('span', null, elevating ? '正在提权…' : '提权适配局内点击')) : null,
           h('button', {
             type: 'button',
             className: `amc-top-btn${alwaysOnTop ? ' is-on' : ''}`,
@@ -2205,9 +2281,21 @@ const h = React.createElement;
       .amc-section-compact .amc-section-head { margin-bottom: 8px; padding: 0 2px; }
       .amc-section-compact .amc-search input { height: 32px; font-size: 12.5px; margin-bottom: 8px; }
       .amc-list { display: flex; flex-direction: column; gap: 3px; max-height: calc(100vh - 190px); min-height: 460px; overflow: auto; padding-right: 2px; }
-      .amc-champ-row { display: flex; align-items: center; gap: 4px; border-radius: 9px; padding-right: 5px; transition: box-shadow .12s ease; }
+      .amc-champ-row { display: flex; align-items: center; gap: 4px; border-radius: 9px; border: 1.5px solid transparent; padding-right: 5px; transition: box-shadow .12s ease, background-color .12s ease; }
       .amc-champ-row:hover, .amc-champ-row.is-selected { background: var(--coach-bg-layer-2); }
-      .amc-champ-row.is-selected { box-shadow: inset 0 0 0 1px var(--coach-brand-primary); }
+      .amc-champ-row.is-selected { border-color: var(--coach-brand-primary); }
+      .amc-champ-row.is-teammate {
+        background: var(--coach-state-success-soft);
+        border-color: var(--coach-state-success-primary);
+      }
+      .amc-champ-row.is-teammate:hover {
+        border-color: var(--coach-state-success-primary);
+      }
+      .amc-champ-row.is-teammate.is-selected {
+        background: var(--coach-bg-layer-2);
+        border-color: var(--coach-state-success-primary);
+        box-shadow: inset 0 0 0 1px var(--coach-brand-primary);
+      }
       .amc-champ-main { appearance: none; border: 0; background: transparent; color: inherit; text-align: left; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; flex: 1; min-width: 0; cursor: pointer; font: inherit; }
       .amc-avatar-row { width: 28px; height: 28px; border-radius: 7px; }
       .amc-champ-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
@@ -2787,6 +2875,8 @@ const h = React.createElement;
       }
       .amc-top-btn:hover { border-color: var(--coach-border-l2); color: var(--coach-label-primary); }
       .amc-top-btn.is-on { border-color: var(--coach-brand-primary); background: var(--coach-brand-soft); color: var(--coach-brand-primary); font-weight: 650; }
+      .amc-top-btn.is-warn { border-color: var(--coach-state-warn-primary); background: var(--coach-state-warn-soft); color: var(--coach-state-warn-primary); font-weight: 650; }
+      .amc-top-btn.is-warn:hover { filter: brightness(0.96); }
       .amc-top-icon-btn { width: 28px; padding: 0; justify-content: center; }
       .amc-top-ver { font-variant-numeric: tabular-nums; }
       .amc-modal-backdrop {

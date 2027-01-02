@@ -151,7 +151,10 @@ export function createOverlayManager({
   let absentFrames = 0;
   let lastCardClick = null; // { augmentId, name, slotIndex, at }
   let undoState = null; // { previousPicked, previousStage, confirmedName, confirmedId, at }
-  let awaitingManualChoice = null; // [{ id, name }]
+  let manualChoiceGroups = []; // [{ groupId, sig, cards: [{ id, name }], at }]
+  let manualGroupSeq = 0;
+  let awaitingManualChoice = null; // Alias to manualChoiceGroups[0]?.cards ?? null for backwards compatibility
+  let recentClosedSlots = null; // { at, slots: Map<slotIndex, { id, name }> }
   let statusBanner = '';
   let lastRecommendation = null;
   let lastBuildSummary = null;
@@ -159,6 +162,42 @@ export function createOverlayManager({
   let lastClickDebug = [];
   let actionCounter = 0;
   let dragAnchor = null;
+
+  function syncManualChoiceAlias() {
+    awaitingManualChoice = manualChoiceGroups[0]?.cards ?? null;
+  }
+
+  function enqueueManualChoiceGroup(cards = []) {
+    const clean = [];
+    const seen = new Set();
+    for (const c of cards || []) {
+      const id = Number(c?.id);
+      if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      clean.push({ id, name: c?.name || `#${id}` });
+    }
+    if (clean.length < 2) return false;
+    const sig = [...seen].sort((a, b) => a - b).join(',');
+    if (manualChoiceGroups.some((g) => g.sig === sig)) return false;
+    manualChoiceGroups.push({ groupId: ++manualGroupSeq, sig, cards: clean, at: Date.now() });
+    if (manualChoiceGroups.length > 4) manualChoiceGroups.shift();
+    syncManualChoiceAlias();
+    return true;
+  }
+
+  function removeManualChoiceGroup({ groupId = null, augmentId = null } = {}) {
+    if (!manualChoiceGroups.length) return false;
+    const prevLen = manualChoiceGroups.length;
+    if (groupId != null) {
+      manualChoiceGroups = manualChoiceGroups.filter((g) => g.groupId !== Number(groupId));
+    } else if (augmentId != null) {
+      const aid = Number(augmentId);
+      const idx = manualChoiceGroups.findIndex((g) => g.cards.some((c) => Number(c.id) === aid));
+      if (idx >= 0) manualChoiceGroups.splice(idx, 1);
+    }
+    syncManualChoiceAlias();
+    return manualChoiceGroups.length !== prevLen;
+  }
 
   function makeWindowOptions(width, height) {
     return {
@@ -186,11 +225,12 @@ export function createOverlayManager({
     };
   }
 
-  function keepOnTop(win, { resetMouse = false } = {}) {
+  function keepOnTop(win, { resetMouse = false, raise = false } = {}) {
     if (!win || win.isDestroyed()) return;
     try {
-      if (resetMouse) win.setIgnoreMouseEvents(false);
+      win.setIgnoreMouseEvents(false);
       win.setAlwaysOnTop(true, 'screen-saver');
+      if ((raise || resetMouse) && typeof win.moveTop === 'function') win.moveTop();
     } catch { /* ignore */ }
   }
 
@@ -225,14 +265,15 @@ export function createOverlayManager({
 
   function isEdgeExpanded() {
     const s = api.getSession();
-    return Boolean(drawerOpen || statusBanner || (awaitingManualChoice && awaitingManualChoice.length > 0) || s.pendingTransmute);
+    return Boolean(drawerOpen || statusBanner || manualChoiceGroups.length > 0 || s.pendingTransmute);
   }
 
   function currentEdgeSize() {
     const s = api.getSession();
     if (s.pendingTransmute) return EDGE_TRANSMUTE;
     if (!isEdgeExpanded()) return EDGE_COLLAPSED;
-    if (awaitingManualChoice?.length) return { ...EDGE_EXPANDED, height: 332 };
+    if (manualChoiceGroups.length >= 2) return { ...EDGE_EXPANDED, height: 382 };
+    if (manualChoiceGroups.length === 1) return { ...EDGE_EXPANDED, height: 332 };
     return statusBanner ? EDGE_EXPANDED : { ...EDGE_EXPANDED, height: 226 };
   }
 
@@ -308,7 +349,6 @@ export function createOverlayManager({
     if (statusBanner && ttlMs > 0) {
       statusBannerTimer = setTimeout(() => {
         statusBanner = '';
-        awaitingManualChoice = null;
         if (!undoState || Date.now() - undoState.at >= ttlMs) undoState = null;
         positionEdgeWindow();
         pushEdgeState();
@@ -359,6 +399,10 @@ export function createOverlayManager({
       canUndo: Boolean(undoState),
       undoLabel: undoState?.confirmedName || '',
       awaitingManualChoice,
+      manualChoiceGroups: manualChoiceGroups.map((g) => ({
+        groupId: g.groupId,
+        cards: g.cards.map((c) => ({ ...c })),
+      })),
       build: lastBuildSummary,
       transmute: transmuteState,
       actionCounter,
@@ -397,11 +441,20 @@ export function createOverlayManager({
     }
   }
 
-  function clearActiveCards({ keepManualChoice = false } = {}) {
+  function clearActiveCards({ keepManualChoice = false, saveRecentClosed = false } = {}) {
+    if (saveRecentClosed && activeSlots.size > 0) {
+      recentClosedSlots = {
+        at: Date.now(),
+        slots: new Map([...activeSlots.entries()].map(([slot, card]) => [slot, { id: card.id, name: card.name }])),
+      };
+    }
     activeSlots = new Map();
     silentWatch = false;
     absentFrames = 0;
-    if (!keepManualChoice) awaitingManualChoice = null;
+    if (!keepManualChoice) {
+      manualChoiceGroups = [];
+      syncManualChoiceAlias();
+    }
     hideAllCards();
     stopCursorPolling();
     pushEdgeState();
@@ -485,11 +538,11 @@ export function createOverlayManager({
           } : null,
         };
         if (!win.isVisible()) {
-          keepOnTop(win, { resetMouse: true });
+          keepOnTop(win, { resetMouse: true, raise: true });
           win.showInactive();
           if (typeof win.moveTop === 'function') win.moveTop();
         } else {
-          keepOnTop(win);
+          keepOnTop(win, { raise: true });
         }
         pushToWindow(win, payload);
       }
@@ -504,16 +557,26 @@ export function createOverlayManager({
     applyPayload(lastRecommendation);
   }
 
-  async function confirmPick(augmentId, name = '', origin = 'overlay') {
+  async function confirmPick(augmentId, name = '', origin = 'overlay', { groupId = null, keepActiveScan = false, fromCardOverlay = false } = {}) {
     const id = Number(augmentId);
     if (!Number.isSafeInteger(id) || id <= 0) return { ok: false, error: '无效的海克斯编号' };
     const prev = api.getSession();
     if (origin === 'auto-card-click' && (prev.picked.includes(id) || prev.picked.length >= 6)) {
-      clearActiveCards();
+      if (!keepActiveScan) clearActiveCards();
       return {ok:false, error:'已选记录重复或已满'};
     }
     const quiet = silentWatch;
-    const pickedName = name || [...activeSlots.values()].find((c) => c.id === id)?.name || `#${id}`;
+    const isQueuedGroupPick = Boolean(
+      !fromCardOverlay
+      && !keepActiveScan
+      && activeSlots.size >= 2
+      && (groupId != null || (![...activeSlots.values()].some((c) => Number(c.id) === id)
+        && manualChoiceGroups.some((g) => g.cards.some((c) => Number(c.id) === id)))),
+    );
+    const pickedName = name
+      || [...activeSlots.values()].find((c) => c.id === id)?.name
+      || manualChoiceGroups.flatMap((g) => g.cards).find((c) => Number(c.id) === id)?.name
+      || `#${id}`;
     undoState = {
       previousPicked: [...prev.picked],
       previousStage: prev.stage,
@@ -525,17 +588,23 @@ export function createOverlayManager({
       ? prev.picked
       : (prev.picked.length < 6 ? [...prev.picked, id] : prev.picked);
     const nextStage = Math.min(4, Math.max(prev.stage, nextPicked.length + 1));
+    removeManualChoiceGroup({ groupId, augmentId: id });
+    const preserveLiveSet = keepActiveScan || isQueuedGroupPick;
     api.updateSession({
       picked: nextPicked,
-      offered: [],
+      ...(preserveLiveSet ? {} : { offered: [] }),
       stage: nextStage,
       lastAction: { type: 'confirm-pick', id, name: pickedName, origin, at: Date.now() },
     }, origin);
 
-    scanEpoch++;
-    lastCardClick = null;
-    awaitingManualChoice = null;
-    clearActiveCards({ keepManualChoice: false });
+    if (preserveLiveSet) {
+      pickedAtScan = JSON.stringify(nextPicked);
+    } else {
+      scanEpoch++;
+      lastCardClick = null;
+      recentClosedSlots = null;
+      clearActiveCards({ keepManualChoice: manualChoiceGroups.length > 0 });
+    }
     if (quiet) return {ok:true, confirmedId:id, picked:nextPicked, stage:nextStage};
     await refreshRecommendationForCurrent();
     const prefix = origin === 'auto-card-click' ? '已自动确认' : '已确认选择';
@@ -543,6 +612,10 @@ export function createOverlayManager({
     if (nextSession.pendingTransmute) {
       transmuteFilter = { letterGroup: 'recommended', rarity: 'target', query: '', selectedIds: [] };
       setStatusBanner(`⚡ 已选「${pickedName}」，请在下方快选质变结果`, 0);
+    } else if (manualChoiceGroups.length > 0) {
+      setStatusBanner(`✓ ${prefix}：${pickedName}（还有 ${manualChoiceGroups.length} 组待确认）`, 0);
+    } else if (keepActiveScan) {
+      setStatusBanner(`✓ ${prefix}：${pickedName} · 已切入下一组海克斯`, 6000);
     } else {
       setStatusBanner(`✓ ${prefix}：${pickedName} · 出装已更新`, 7000);
     }
@@ -689,13 +762,57 @@ export function createOverlayManager({
 
     if (matches.length >= 2) {
       const now = Date.now();
-      if (!activeSlots.size || !sameWindow(activeWindow,winPhys)) {
-        stopCursorPolling();
-        cardsVisibleSince = now;
+      const frameTime = Number.isFinite(scan?.startedAt) ? Math.min(now, scan.startedAt) : now;
+      const incomingIds = new Set(matches.map((m) => Number(m.id)));
+      let autoConfirmedPrev = null;
+
+      // Only drop a queued manual group if those exact same cards reappeared (transient OCR blip).
+      // Never wipe an earlier unconfirmed set when a brand-new set of augments pops up!
+      if (manualChoiceGroups.length > 0) {
+        const beforeLen = manualChoiceGroups.length;
+        manualChoiceGroups = manualChoiceGroups.filter((g) => {
+          const sameCardCount = g.cards.filter((c) => incomingIds.has(Number(c.id))).length;
+          return sameCardCount < 2;
+        });
+        syncManualChoiceAlias();
+        if (manualChoiceGroups.length === 0 && beforeLen > 0) setStatusBanner('');
       }
-      if (awaitingManualChoice) {
-        awaitingManualChoice = null;
-        setStatusBanner('');
+
+      // Detect direct back-to-back augment set transition (Set 1 -> Set 2 without 2 absent frames):
+      // when >= 2 previous cards are completely replaced (0 overlapping IDs) without all-slot rerolls.
+      const prevCards = [...activeSlots.values()];
+      const isDirectNextSet = prevCards.length >= 2
+        && sameWindow(activeWindow, winPhys)
+        && prevCards.filter((c) => incomingIds.has(Number(c.id))).length === 0
+        && !prevCards.every((c) => c.rerolledAt && frameTime - c.rerolledAt < 2500);
+
+      if (isDirectNextSet) {
+        if (lastCardClick && now - lastCardClick.at <= CONFIRM_CLICK_WINDOW_MS
+            && pickedAtScan === JSON.stringify(api.getSession().picked)
+            && activeSlots.get(lastCardClick.slotIndex)?.id === lastCardClick.augmentId) {
+          const pickedPrev = lastCardClick;
+          cancelClick();
+          const res = await confirmPick(pickedPrev.augmentId, pickedPrev.name, 'auto-card-click', { keepActiveScan: true });
+          if (res.ok) autoConfirmedPrev = res.confirmedId;
+        } else {
+          cancelClick();
+          if (!silent) {
+            enqueueManualChoiceGroup(prevCards.map((c) => ({ id: c.id, name: c.name })));
+            setStatusBanner(
+              manualChoiceGroups.length > 1
+                ? `连续弹出海克斯，右侧已保留 ${manualChoiceGroups.length} 组待确认：`
+                : '检测到连续海克斯，请先在右侧确认上一组选择：',
+              0,
+            );
+          }
+        }
+        activeSlots = new Map();
+        cardsVisibleSince = frameTime;
+      }
+
+      if (!activeSlots.size || !sameWindow(activeWindow, winPhys)) {
+        stopCursorPolling();
+        cardsVisibleSince = frameTime;
       }
       silentWatch = silent;
       pickedAtScan = JSON.stringify(api.getSession().picked);
@@ -717,7 +834,7 @@ export function createOverlayManager({
         // Do not unlock the previous title while the flip is still in flight.
         const flipping = same && prior.rerolledAt && lastVisibleAt < prior.rerolledAt + 500;
         nextSlots.set(slot, {
-          visibleSince: same && !prior.refreshing ? prior.visibleSince : now,
+          visibleSince: same && !prior.refreshing ? prior.visibleSince : frameTime,
           rerolledAt: flipping ? prior.rerolledAt : 0,
           id: m.id,
           name: m.name,
@@ -748,7 +865,7 @@ export function createOverlayManager({
       armTimeout();
       api.updateSession({ offered: offeredIds }, 'ocr-auto');
       if (!silentWatch) await renderCardOverlays(winPhys, layoutCount);
-      return { ok: true, count: matches.length, layoutCount, offered: offeredIds };
+      return { ok: true, count: matches.length, layoutCount, offered: offeredIds, ...(autoConfirmedPrev ? { autoConfirmed: autoConfirmedPrev } : {}) };
     }
 
     // Fewer than 2 cards detected: handle auto-confirmation after 2 consecutive absent frames.
@@ -777,10 +894,15 @@ export function createOverlayManager({
           clearActiveCards();
           return {ok:true, count:0};
         }
-        awaitingManualChoice = previousCards;
+        enqueueManualChoiceGroup(previousCards);
         api.updateSession({ offered: [] }, 'ocr-auto');
-        clearActiveCards({ keepManualChoice: true });
-        setStatusBanner('卡牌已关闭，请选择刚才拿到的海克斯：', 12000);
+        clearActiveCards({ keepManualChoice: true, saveRecentClosed: true });
+        setStatusBanner(
+          manualChoiceGroups.length > 1
+            ? `有 ${manualChoiceGroups.length} 组海克斯待确认，请依次点选：`
+            : '卡牌已关闭，请选择刚才拿到的海克斯：',
+          0,
+        );
         pushEdgeState();
       }
     }
@@ -839,7 +961,7 @@ export function createOverlayManager({
       if (isEdgeExpanded()) refreshRecommendationForCurrent();
       if (edgeWin && !edgeWin.isDestroyed() && edgeWin.isVisible()) keepOnTop(edgeWin);
       for (const win of cardWins) {
-        if (win && !win.isDestroyed() && win.isVisible()) keepOnTop(win);
+        if (win && !win.isDestroyed() && win.isVisible()) keepOnTop(win, { raise: true });
       }
     }, HEARTBEAT_MS);
   }
@@ -942,7 +1064,8 @@ export function createOverlayManager({
       drawerOpen = false;
       statusBanner = '';
       clearTimeout(statusBannerTimer);
-      awaitingManualChoice = null;
+      manualChoiceGroups = [];
+      syncManualChoiceAlias();
       if (api.getSession().pendingTransmute) {
         hideSearchWindow();
         transmuteFilter.selectedIds = [];
@@ -951,6 +1074,18 @@ export function createOverlayManager({
       positionEdgeWindow();
       pushEdgeState();
       return { ok: true, drawerOpen: false, expanded: isEdgeExpanded() };
+    }
+    if (action === 'dismiss-manual-group') {
+      removeManualChoiceGroup({ groupId: body?.groupId ?? null });
+      if (!manualChoiceGroups.length) {
+        statusBanner = '';
+        clearTimeout(statusBannerTimer);
+      } else {
+        setStatusBanner(`还有 ${manualChoiceGroups.length} 组海克斯待确认：`, 0);
+      }
+      positionEdgeWindow();
+      pushEdgeState();
+      return { ok: true, remainingGroups: manualChoiceGroups.length };
     }
     if (action === 'toggle-auto') {
       const next = !api.getSession().autoRefreshEnabled;
@@ -985,13 +1120,28 @@ export function createOverlayManager({
       return { ok: true };
     }
     if (action === 'confirm-pick') {
-      if (Number.isInteger(body.slotIndex)) {
+      const fromCardOverlay = Number.isInteger(body.slotIndex);
+      if (fromCardOverlay) {
         const card = activeSlots.get(body.slotIndex);
-        if (!card || card.refreshing || Number(card.id) !== Number(body.augmentId)) {
-          return { ok: false, error: '卡牌已刷新' };
+        if (card) {
+          if (card.refreshing || Number(card.id) !== Number(body.augmentId)) {
+            return { ok: false, error: '卡牌已刷新' };
+          }
+        } else {
+          // Allow confirming a card-overlay click within 3s after cards just closed.
+          const recentCard = recentClosedSlots && Date.now() - recentClosedSlots.at <= 3000
+            ? recentClosedSlots.slots.get(body.slotIndex)
+            : null;
+          const inQueue = manualChoiceGroups.some((g) => g.cards.some((c) => Number(c.id) === Number(body.augmentId)));
+          if ((!recentCard || Number(recentCard.id) !== Number(body.augmentId)) && !inQueue) {
+            return { ok: false, error: '卡牌已刷新' };
+          }
         }
       }
-      return confirmPick(body?.augmentId, body?.name || '', 'overlay-click');
+      return confirmPick(body?.augmentId, body?.name || '', 'overlay-click', {
+        groupId: body?.groupId ?? null,
+        fromCardOverlay,
+      });
     }
     if (action === 'undo-pick') {
       return undoLastConfirm();
@@ -1104,7 +1254,9 @@ export function createOverlayManager({
     if (source === 'auto-match-reset') {
       lastCardClick = null;
       undoState = null;
-      awaitingManualChoice = null;
+      manualChoiceGroups = [];
+      syncManualChoiceAlias();
+      recentClosedSlots = null;
       transmuteFilter = { letterGroup: 'recommended', rarity: 'target', query: '', selectedIds: [] };
       hideSearchWindow();
       clearActiveCards({ keepManualChoice: false });
@@ -1147,6 +1299,10 @@ export function createOverlayManager({
       statusBanner,
       canUndo: Boolean(undoState),
       awaitingManualChoice,
+      manualChoiceGroups: manualChoiceGroups.map((g) => ({
+        groupId: g.groupId,
+        cards: g.cards.map((c) => ({ ...c })),
+      })),
       build: lastBuildSummary,
     };
   }

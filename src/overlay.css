@@ -36,6 +36,11 @@ button:active {filter:brightness(1.25)}
 .ov-banner {padding:6px 8px; background:#163639; border-radius:6px; color:#acf5df; font-size:11px}
 .ov-undo-btn,.ov-choice-chip {font-size:11px; color:#eaf7ff; background:#203e58; border:1px solid #375774; border-radius:6px; padding:4px 7px}
 .ov-undo-btn {flex:none; color:var(--mint); background:#0c252b; border-color:#346264}
+.ov-manual-groups {display:flex; flex-direction:column; gap:7px}
+.ov-manual-group {display:flex; flex-direction:column; gap:4px; padding:6px 7px; border-radius:8px; background:#0f2233cc; border:1px solid #2b4760}
+.ov-manual-group-head {display:flex; justify-content:space-between; align-items:center; font-size:10.5px; color:var(--gold); font-weight:600}
+.ov-skip-btn {border:1px solid #355068; background:transparent; color:var(--muted); border-radius:5px; padding:1px 6px; font-size:10px}
+.ov-skip-btn:hover {color:var(--ink); border-color:#5a7b99}
 .ov-manual-choice {display:flex; flex-wrap:wrap; gap:4px}
 .ov-build-box,.ov-next-copy {display:flex; flex-direction:column; gap:9px; min-width:0}
 .ov-build-meta,.ov-empty {font-size:11px; color:var(--muted)}
@@ -57,8 +62,8 @@ button:active {filter:brightness(1.25)}
 .ov-warn {color:#ffb799}
 .ov-card-shell {display:grid; place-items:center; height:100%}
 .ov-card {
-  display:flex; flex-direction:column; justify-content:space-between; height:100%;
-  padding:7px 10px; border-radius:10px; cursor:pointer; position:relative;
+  display:flex; flex-direction:column; justify-content:space-between; width:100%; height:100%;
+  padding:7px 10px; border-radius:10px; cursor:pointer; position:relative; text-align:left;
   --accent:var(--mint); transition:border-color .12s;
 }
 .ov-card.is-best {

@@ -46,18 +46,25 @@ async function sendAction(action, extra = {}) {
   }
 }
 
-// Pointer events are emitted even by non-focusable Electron windows. Ignore
-// the paired physical click across React renders; allow keyboard activation.
+// Trigger reliably across pointerdown, mousedown, and click in non-focusable
+// Electron overlay windows while deduplicating paired browser events.
+const tapStampByNode = new WeakMap();
 function bindTap(handler) {
-  const run = event => {
-    if (event.button !== 0) return;
+  const run = (event) => {
+    if (event.type !== 'click' && event.button !== 0) return;
+    if (event.type === 'click' && event.button !== 0 && event.detail !== 0) return;
+    const node = event.currentTarget;
+    const now = Date.now();
+    if (node && now - (tapStampByNode.get(node) || 0) < 220) return;
+    if (node) tapStampByNode.set(node, now);
     event.preventDefault();
     event.stopPropagation();
     handler(event);
   };
   return {
     onPointerDown: run,
-    onClick: event => { if (event.detail === 0) run(event); },
+    onMouseDown: run,
+    onClick: run,
   };
 }
 
@@ -115,10 +122,9 @@ function CardOverlay() {
     busy ? 'is-busy' : '',
   ].filter(Boolean).join(' ');
 
-  return h('div', {
+  return h('button', {
+    type: 'button',
     className: cls,
-    role: 'button',
-    tabIndex: 0,
     'data-testid': `overlay-card-${SLOT}`,
     'data-augment-id': data.augmentId,
     title: data.name + ' · 点击确认并更新出装' + (data.sourcesTag ? ' · ' + data.sourcesTag : ''),
@@ -280,13 +286,32 @@ function EdgeOverlay() {
         'data-testid': 'overlay-btn-undo',
         ...bindTap(() => trigger('undo-pick')),
       }, '撤销') : null) : null,
-    state?.awaitingManualChoice?.length ? h('div', { className: 'ov-manual-choice' },
-      state.awaitingManualChoice.map((c) => h('button', {
-        key: c.id,
-        type: 'button',
-        className: 'ov-choice-chip',
-        ...bindTap(() => trigger('confirm-pick', { augmentId: c.id, name: c.name })),
-      }, c.name))) : null,
+    state?.manualChoiceGroups?.length ? h('div', { className: 'ov-manual-groups', 'data-testid': 'overlay-manual-groups' },
+      state.manualChoiceGroups.map((group, idx) => h('div', { key: group.groupId, className: 'ov-manual-group' },
+        state.manualChoiceGroups.length > 1
+          ? h('div', { className: 'ov-manual-group-head' },
+            h('span', null, `第 ${idx + 1} 组待确认`),
+            h('button', {
+              type: 'button',
+              className: 'ov-skip-btn',
+              title: '跳过这组不再提示',
+              ...bindTap(() => trigger('dismiss-manual-group', { groupId: group.groupId })),
+            }, '跳过'))
+          : null,
+        h('div', { className: 'ov-manual-choice' },
+          (group.cards || []).map((c) => h('button', {
+            key: `${group.groupId}-${c.id}`,
+            type: 'button',
+            className: 'ov-choice-chip',
+            ...bindTap(() => trigger('confirm-pick', { augmentId: c.id, name: c.name, groupId: group.groupId })),
+          }, c.name))))))
+      : (state?.awaitingManualChoice?.length ? h('div', { className: 'ov-manual-choice' },
+        state.awaitingManualChoice.map((c) => h('button', {
+          key: c.id,
+          type: 'button',
+          className: 'ov-choice-chip',
+          ...bindTap(() => trigger('confirm-pick', { augmentId: c.id, name: c.name })),
+        }, c.name))) : null),
     tm ? null : build ? h('div', { className: 'ov-build-box' },
       h('div', { className: 'ov-build-meta' },
         h('span', null, build.source || '英雄通用'),

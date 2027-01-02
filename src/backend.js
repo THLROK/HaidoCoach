@@ -563,7 +563,8 @@ function buildTeamAnalysis(teamIds, candidateIds, profiles, championRowsById, lo
     protect: otherPlayers.filter((player) => player.hasProtect).length,
     cc: otherPlayers.filter((player) => player.hasCc).length,
   };
-  const candidates = [...new Set([...candidateIds, ...local].map(Number).filter((id) => id > 0))]
+  const teammateSet = new Set(teammatesOnly ? analyzedIds : []);
+  const candidates = [...new Set([...candidateIds, ...local].map(Number).filter((id) => id > 0 && !teammateSet.has(id)))]
     .map((id) => {
       const meta = rowById.get(id) ?? {};
       const slug = normalizeChampSlug(meta);

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, protocol, Menu, dialog } from 'electron';
+import { execFile } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +8,13 @@ import { createOverlayManager } from './src/overlay-manager.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-const APP_VERSION = pkg.version || '1.5.0';
+const APP_VERSION = pkg.version || '1.5.2';
+let isElevatedAdmin = process.platform !== 'win32';
+if (process.platform === 'win32') {
+  execFile('fltmc', [], { windowsHide: true, timeout: 3000 }, (err) => {
+    isElevatedAdmin = !err;
+  });
+}
 protocol.registerSchemesAsPrivileged([{ scheme: 'coach', privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true,
 } }]);
@@ -62,6 +69,7 @@ async function start() {
           alwaysOnTop: Boolean(win && !win.isDestroyed() && win.isAlwaysOnTop()),
           zoomLevel: win && !win.isDestroyed() ? win.webContents.getZoomLevel() : 0,
           appVersion: APP_VERSION,
+          isAdmin: isElevatedAdmin,
           wco: true,
         });
       }
@@ -96,6 +104,20 @@ async function start() {
           const next = dir === 'in' ? Math.min(3, cur + 0.5) : dir === 'out' ? Math.max(-2, cur - 0.5) : 0;
           win.webContents.setZoomLevel(next);
           return Response.json({ ok: true, zoomLevel: next });
+        }
+        if (action === 'relaunch-admin') {
+          if (process.platform !== 'win32') return Response.json({ ok: false, error: '当前系统无需管理员重启' });
+          if (isElevatedAdmin) return Response.json({ ok: true, alreadyAdmin: true });
+          const exePath = process.execPath.replace(/'/g, "''");
+          const ok = await new Promise((resolve) => {
+            execFile('powershell.exe', [
+              '-NoProfile', '-NonInteractive', '-Command',
+              `Start-Process -FilePath '${exePath}' -Verb RunAs`,
+            ], { windowsHide: true, timeout: 30000 }, (err) => resolve(!err));
+          });
+          if (!ok) return Response.json({ ok: false, error: '已取消管理员授权，将继续以普通模式运行' });
+          setTimeout(() => app.quit(), 120);
+          return Response.json({ ok: true, relaunching: true });
         }
         return Response.json({ ok: false, error: `未知窗口指令: ${action}` }, { status: 400 });
       }
@@ -177,6 +199,16 @@ async function start() {
       const recommendation=await r.json();
       const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
       for(let i=0;i<100 && !document.querySelector('.amc-champ-row');i++) await wait(100);
+      const firstRow=document.querySelector('.amc-champ-row');
+      const firstId=firstRow?.getAttribute('data-champion-id');
+      firstRow?.querySelector('button[aria-label="加入模拟队友"]')?.click();
+      await wait(260);
+      const teamRow=firstId ? document.querySelector(\`.amc-champ-row[data-champion-id="\${firstId}"]\`) : null;
+      const teammateRetained=Boolean(teamRow && teamRow.classList.contains('is-teammate'));
+      const teammateBorder=teamRow ? getComputedStyle(teamRow).borderTopColor : '';
+      const teammateGreenBorder=/rgb\\((?:5,\\s*150,\\s*105|52,\\s*211,\\s*153)\\)/.test(teammateBorder);
+      teamRow?.querySelector('button[aria-label="移除模拟队友"]')?.click();
+      await wait(60);
       document.querySelector('.amc-champ-main')?.click();
       await wait(120);
       const tab=label=>[...document.querySelectorAll('.amc-tab')].find(x=>x.textContent.trim()===label)?.click();
@@ -190,9 +222,10 @@ async function start() {
       const text=document.body.innerText;
       const style=getComputedStyle(document.querySelector('.amc-root'));
       return {
-        ok:champions.status===200 && champions.data.rows?.length>100 && recommendation.ok && buildRows>0 && ocrButton && topbar && winState.data?.ok && text.includes('海斗教练'),
+        ok:champions.status===200 && champions.data.rows?.length>100 && recommendation.ok && buildRows>0 && ocrButton && topbar && winState.data?.ok && teammateRetained && teammateGreenBorder && text.includes('海斗教练'),
         title:document.title, origin:location.origin, championCount:champions.data.rows?.length,
         appVersion:winState.data?.appVersion, topbar,
+        teammateRetained, teammateGreenBorder, teammateBorder,
         livePhase:live.data.phase, offered:recommendation.augmentRecommendation?.recommended?.map(x=>x.id),
         recommendationOk:recommendation.ok, buildRows, ocrButton,
         scroll:style.overflowY, theme:style.color, width:innerWidth, height:innerHeight

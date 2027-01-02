@@ -1,4 +1,4 @@
-# 海斗教练 (HaidoCoach) v1.5.0
+# 海斗教练 (HaidoCoach) v1.5.2
 
 一个专为 **《英雄联盟》海克斯大乱斗（ARAM Mayhem）** 打造的 Windows 桌面实时选人与构筑参谋工具（基于 Electron + React），提供**全英雄离线秒开、4 队友阵容诊断补位、本机纯内存 OCR 识卡、局内无遮挡卡顶悬浮窗、多海克斯驱动六神装实时重排**等功能。
 
@@ -6,7 +6,7 @@
 
 ## 下载与使用（推荐普通玩家）
 
-前往 **[Releases 页面](https://github.com/THLROK/HaidoCoach/releases/latest)** 下载最新的 Windows x64 便携版压缩包（`HaidoCoach-v1.5.0-win-x64.zip`），解压后直接双击 **`海斗教练.exe`** 即可运行，无需安装 Node.js 或 Python。
+前往 **[Releases 页面](https://github.com/THLROK/HaidoCoach/releases/latest)** 下载最新的 Windows x64 便携版压缩包（`HaidoCoach-v1.5.2-win-x64.zip`），解压后直接双击 **`海斗教练.exe`** 即可运行，无需安装 Node.js 或 Python。
 
 ## 界面预览
 
@@ -57,6 +57,15 @@ pnpm test
 > 详细使用说明与功能细节可参阅 [使用说明.txt](使用说明.txt) 及 [推荐来源审计.md](推荐来源审计.md)。
 
 ## 版本更新日志
+
+### v1.5.2
+- **修复 WeGame 环境局内自动识点与卡顶悬浮框点击**：新增管理员权限检测与顶栏一键提权重启（解决 WeGame 管理员运行导致 Windows UIPI 拦截 `GetAsyncKeyState` 及置顶层点击的问题）；优化 `CURSOR_SCRIPT` 在 WeGame 透明覆盖层下对前台游戏点击的识别；将卡顶悬浮框改为原生 `<button>` + `pointerdown/mousedown/click` 三事件防重入绑定，并支持卡牌刚关闭 3 秒内补点确认。
+- **连弹海克斯多组待确认队列**：连续弹出两组海克斯时，若捕获到第一组点选则立即自动确认并切入第二组；若未捕获点击则将第一组保留在右侧多组待确认队列中，绝不被第二组顶掉，且支持在第二组仍在屏幕时直接于右侧补点第一组并实时重算推荐。
+- **对局生命周期自动切页**：选人阶段自动停留在「英雄与阵容」；监测到进入游戏后自动切换至「出装」；对局结束清空旧数据时自动切回「英雄与阵容」。
+
+### v1.5.1
+- 选人左侧候选排名列表保留队友已选英雄并套上绿色描边（换回备选席时实时切换），选人点击队友查看详情防轮询跳回，右侧“推荐选择”排除队友已持有英雄。
+- 为 AramHex 国服 6445 万局数据源增加 jsDelivr CDN 主镜像 + GitHub Raw 回退，国内网络秒级加载三站在线融合数据。
 
 ### v1.5.0
 - 现代一体化无边框顶栏（`titleBarStyle: 'hidden'` + Windows 原生 `titleBarOverlay`），彻底移除传统“应用 / 视图 / 帮助”菜单栏，并随浅色 / 深色主题自动同步窗口控制按钮配色。

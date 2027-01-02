@@ -15,7 +15,10 @@
  * `{ available: false, error }` without ever blocking or failing the primary recommendation.
  */
 
-const ARAMHEX_BASE = 'https://raw.githubusercontent.com/czgreat/aramhex-data/main';
+const ARAMHEX_BASES = [
+  'https://cdn.jsdelivr.net/gh/czgreat/aramhex-data@main',
+  'https://raw.githubusercontent.com/czgreat/aramhex-data/main',
+];
 const OPGG_BASE = 'https://www.op.gg/zh-cn/lol/modes/aram-mayhem';
 const INDEX_CACHE_MS = 30 * 60 * 1000;
 const STATS_CACHE_MS = 6 * 60 * 60 * 1000;
@@ -200,6 +203,18 @@ export function computeOpggDelta(row) {
   return clamp(raw, -0.025, 0.025);
 }
 
+async function fetchAramHexJson(relPath, options = {}) {
+  let lastError = null;
+  for (const base of ARAMHEX_BASES) {
+    try {
+      return await fetchWithTimeout(`${base}/${relPath}`, options);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error(`AramHex 请求失败: ${relPath}`);
+}
+
 /**
  * Load AramHex dataset for the requested tier (`high` -> Top 5% >= 2400, `all` -> full CN pool).
  * Non-fatal: returns `{ available: false, error }` on any error.
@@ -212,22 +227,21 @@ export async function loadAramHexBundle({
 } = {}) {
   const mode = dataset === 'all' ? 'all' : 'high';
   try {
-    const latest = await fetchWithTimeout(`${ARAMHEX_BASE}/latest.json`, { ttl: INDEX_CACHE_MS, timeoutMs });
+    const latest = await fetchAramHexJson('latest.json', { ttl: INDEX_CACHE_MS, timeoutMs });
     const dataPath = latest?.path;
     if (!dataPath) throw new Error('AramHex latest.json 缺少 path');
     const bandPrefix = mode === 'high' ? `${dataPath}/bands/high` : dataPath;
-    const base = `${ARAMHEX_BASE}/${bandPrefix}`;
     const requests = [
-      fetchWithTimeout(`${base}/heroes.json`, { ttl: STATS_CACHE_MS, timeoutMs }),
+      fetchAramHexJson(`${bandPrefix}/heroes.json`, { ttl: STATS_CACHE_MS, timeoutMs }),
       championId
-        ? fetchWithTimeout(`${base}/hero_augments.json`, { ttl: STATS_CACHE_MS, timeoutMs })
+        ? fetchAramHexJson(`${bandPrefix}/hero_augments.json`, { ttl: STATS_CACHE_MS, timeoutMs })
         : Promise.resolve(null),
     ];
     if (championId && includeBuilds) {
       requests.push(
-        fetchWithTimeout(`${ARAMHEX_BASE}/${dataPath}/core_builds.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
-        fetchWithTimeout(`${ARAMHEX_BASE}/${dataPath}/hero_item_recommendations.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
-        fetchWithTimeout(`${ARAMHEX_BASE}/${dataPath}/hero_augment_items.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
+        fetchAramHexJson(`${dataPath}/core_builds.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
+        fetchAramHexJson(`${dataPath}/hero_item_recommendations.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
+        fetchAramHexJson(`${dataPath}/hero_augment_items.json`, { ttl: STATS_CACHE_MS, timeoutMs }).catch(() => null),
       );
     }
     const [heroes, allHeroAugments, coreBuilds, itemRecs, augmentItems] = await Promise.all(requests);
